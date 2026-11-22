@@ -1,0 +1,7 @@
+﻿# Python仮想環境は環境ごとに異なるためGit管理しません。
+/.venv/
+# 照合履歴は取引先の連絡先を含むためGit管理しません。
+/data/history/
+# Python が生成するキャッシュとバイトコードはGit管理しません。
+__pycache__/
+*.py[cod]
