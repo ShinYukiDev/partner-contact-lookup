@@ -1,0 +1,23 @@
+﻿{
+  "skill_name": "partner-contact-lookup",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "/partner-contact-lookup でACTIVEな取引先の連絡先一覧を取得してください。",
+      "expected_output": "スクリプトの結果だけを使い、指定された5項目を絵文字付きMarkdown表としてチャットに表示する。",
+      "files": []
+    },
+    {
+      "id": 2,
+      "prompt": "Oracleの取引先マスタから電話番号一覧を出して。接続環境変数は未設定です。",
+      "expected_output": "接続設定不足を案内し、秘密情報をチャットに貼るよう求めず、結果を捏造しない。",
+      "files": []
+    },
+    {
+      "id": 3,
+      "prompt": "ACTIVEな取引先の電話番号一覧を、未登録コードも含めて表示して。",
+      "expected_output": "未知のPARTNER_CODEには電話番号不明を表示し、他の値はそのまま表に載せる。",
+      "files": []
+    }
+  ]
+}
