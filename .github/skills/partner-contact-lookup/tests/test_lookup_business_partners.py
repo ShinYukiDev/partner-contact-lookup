@@ -8,11 +8,14 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
 from lookup_business_partners import (  # noqa: E402  # pyright: ignore[reportMissingImports]
     HISTORY_FIELDS,
+    HISTORY_PATH,
     SQL_QUERY,
     append_history,
     build_result_payload,
     enrich_partners,
     fetch_active_partners,
+    format_history_path,
+    WORKSPACE_ROOT,
     load_phone_mapping,
 )
 
@@ -114,22 +117,23 @@ class PartnerLookupTests(unittest.TestCase):
         self.assertTrue(connection.fake_cursor.closed)
         self.assertEqual(result[0]["PHONE_NUMBER"], "03-****-****")
 
-    def test_fetch_filters_by_exact_partner_code(self):
-        connection = FakeConnection([(1, "SAMPLE001", "Sample", "sample@example.test")])
+    def test_fetch_returns_all_active_partners(self):
+        connection = FakeConnection([
+            (1, "SAMPLE001", "Sample 1", "sample1@example.test"),
+            (2, "SAMPLE002", "Sample 2", "sample2@example.test"),
+        ])
 
-        result = fetch_active_partners(
-            connection, load_phone_mapping(), "SAMPLE001"
-        )
+        result = fetch_active_partners(connection, load_phone_mapping())
 
-        self.assertIn(
-            "AND PARTNER_CODE = :partner_code",
-            connection.fake_cursor.executed_query or "",
+        self.assertTrue(
+            (connection.fake_cursor.executed_query or "").rstrip().endswith(
+                "ORDER BY PARTNER_CODE"
+            )
         )
         self.assertEqual(
-            connection.fake_cursor.parameters,
-            {"status": "ACTIVE", "partner_code": "SAMPLE001"},
+            [partner["PARTNER_CODE"] for partner in result],
+            ["SAMPLE001", "SAMPLE002"],
         )
-        self.assertEqual([partner["PARTNER_CODE"] for partner in result], ["SAMPLE001"])
 
     def test_history_is_created_once_and_results_are_appended(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -144,14 +148,12 @@ class PartnerLookupTests(unittest.TestCase):
 
             append_history(
                 [partner],
-                "SAMPLE001",
                 history_path,
                 run_id="run-1",
                 queried_at_utc="2026-11-22T00:00:00+00:00",
             )
             append_history(
                 [partner],
-                "SAMPLE001",
                 history_path,
                 run_id="run-2",
                 queried_at_utc="2026-11-22T00:01:00+00:00",
@@ -163,7 +165,18 @@ class PartnerLookupTests(unittest.TestCase):
         self.assertEqual(len(rows), 2)
         self.assertEqual(list(rows[0]), list(HISTORY_FIELDS))
         self.assertEqual([row["run_id"] for row in rows], ["run-1", "run-2"])
-        self.assertTrue(all(row["requested_partner_code"] == "SAMPLE001" for row in rows))
+
+    def test_history_path_is_reported_as_workspace_relative_or_absolute(self):
+        self.assertEqual(
+            format_history_path(HISTORY_PATH),
+            "data/history/partner_contact_history.csv",
+        )
+        self.assertEqual(
+            format_history_path(WORKSPACE_ROOT / "data" / "test-history.csv"),
+            "data/test-history.csv",
+        )
+        external_path = Path(tempfile.gettempdir()) / "partner-history.csv"
+        self.assertEqual(format_history_path(external_path), str(external_path.resolve()))
 
     def test_history_write_failure_preserves_query_results(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -178,9 +191,7 @@ class PartnerLookupTests(unittest.TestCase):
                 "EMAIL_ADDRESS": "sample@example.test",
             }
 
-            payload = build_result_payload(
-                [partner], "SAMPLE001", invalid_history_path
-            )
+            payload = build_result_payload([partner], invalid_history_path)
 
         self.assertEqual(payload["results"], [partner])
         self.assertFalse(payload["history"]["saved"])
@@ -190,7 +201,7 @@ class PartnerLookupTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             history_path = Path(directory) / "history.csv"
 
-            payload = build_result_payload([], None, history_path)
+            payload = build_result_payload([], history_path)
 
         self.assertFalse(history_path.exists())
         self.assertTrue(payload["history"]["skipped"])

@@ -28,7 +28,6 @@ HISTORY_RELATIVE_PATH = "data/history/partner_contact_history.csv"
 HISTORY_FIELDS = (
     "run_id",
     "queried_at_utc",
-    "requested_partner_code",
     "PARTNER_ID",
     "PARTNER_CODE",
     "PARTNER_NAME",
@@ -119,14 +118,12 @@ def enrich_partners(
 def fetch_active_partners(
     connection: Any,
     phone_by_code: Mapping[str, str],
-    partner_code: str | None = None,
 ) -> list[dict[str, Any]]:
     """ACTIVEな取引先を読み取り、電話番号を付加します。
 
     Args:
         connection: Oracleの接続オブジェクト。
         phone_by_code: CSVから読み込んだ取引先コードと電話番号の対応表。
-        partner_code: 完全一致で絞り込む取引先コード。省略時はACTIVE全件を取得します。
 
     Returns:
         取引先情報と照合済み電話番号を含む辞書のリスト。
@@ -138,9 +135,6 @@ def fetch_active_partners(
     try:
         query = SQL_QUERY
         parameters = {"status": "ACTIVE"}
-        if partner_code is not None:
-            query += "\nAND PARTNER_CODE = :partner_code"
-            parameters["partner_code"] = partner_code
         query += "\nORDER BY PARTNER_CODE"
         cursor.execute(query, parameters)
         return enrich_partners(cursor.fetchall(), phone_by_code)
@@ -150,7 +144,6 @@ def fetch_active_partners(
 
 def append_history(
     partners: list[dict[str, Any]],
-    requested_partner_code: str | None,
     path: Path = HISTORY_PATH,
     *,
     run_id: str | None = None,
@@ -160,7 +153,6 @@ def append_history(
 
     Args:
         partners: 履歴に追記する照合結果。
-        requested_partner_code: 検索時に指定された取引先コード。
         path: 履歴CSVの保存先。テストでは一時ファイルを指定できます。
         run_id: テスト用などに固定する実行ID。省略時はUUIDを生成します。
         queried_at_utc: テスト用などに固定するUTC日時。省略時は現在時刻を使います。
@@ -182,7 +174,6 @@ def append_history(
                 {
                     "run_id": current_run_id,
                     "queried_at_utc": current_time,
-                    "requested_partner_code": requested_partner_code or "",
                     **partner,
                 }
             )
@@ -190,16 +181,28 @@ def append_history(
     return current_run_id, current_time
 
 
+def format_history_path(history_path: Path) -> str:
+    """履歴CSVの表示用パスをワークスペース相対または絶対パスで返します。"""
+    resolved_path = history_path.resolve()
+
+    if resolved_path == HISTORY_PATH:
+        return HISTORY_RELATIVE_PATH
+
+    try:
+        return resolved_path.relative_to(WORKSPACE_ROOT).as_posix()
+    except ValueError:
+        return str(resolved_path)
+
+
 def build_result_payload(
     partners: list[dict[str, Any]],
-    requested_partner_code: str | None,
     history_path: Path = HISTORY_PATH,
 ) -> dict[str, Any]:
     """履歴保存を試み、検索結果を失わずにJSON用データを構成します。"""
     history: dict[str, Any] = {
         "saved": False,
         "rows": 0,
-        "path": HISTORY_RELATIVE_PATH,
+        "path": format_history_path(history_path),
     }
 
     if not partners:
@@ -207,9 +210,7 @@ def build_result_payload(
         history["message"] = "照合結果が0件のため、履歴行は作成していません。"
     else:
         try:
-            run_id, queried_at_utc = append_history(
-                partners, requested_partner_code, history_path
-            )
+            run_id, queried_at_utc = append_history(partners, history_path)
         except (OSError, csv.Error):
             history["error"] = "history_write_failed"
             history["message"] = (
@@ -226,7 +227,6 @@ def build_result_payload(
             )
 
     return {
-        "requested_partner_code": requested_partner_code,
         "results": partners,
         "history": history,
     }
@@ -244,16 +244,7 @@ def main() -> int:
     import argparse
 
     parser = argparse.ArgumentParser(description="ACTIVEな取引先の電話番号を照合します。")
-    parser.add_argument(
-        "--partner-code",
-        help="指定した取引先コードに完全一致する行だけを検索します。",
-    )
-    args = parser.parse_args()
-    requested_partner_code = args.partner_code
-    if requested_partner_code is not None:
-        requested_partner_code = requested_partner_code.strip()
-        if not requested_partner_code:
-            parser.error("--partner-code に空の値は指定できません。")
+    parser.parse_args()
 
     config = {name: os.environ.get(name) for name in REQUIRED_ENV_VARS}
     missing = [name for name, value in config.items() if not value]
@@ -264,7 +255,7 @@ def main() -> int:
                     "error": "required_configuration_missing",
                     "missing_environment_variables": missing,
                 },
-                ensure_ascii=False,
+                ensure_ascii=True,
             ),
             file=sys.stderr,
         )
@@ -279,7 +270,7 @@ def main() -> int:
                     "error": "phone_mapping_load_failed",
                     "message": "data/partner_phone_numbers.csv の列名、値、重複、ファイルの有無を確認してください。",
                 },
-                ensure_ascii=False,
+                ensure_ascii=True,
             ),
             file=sys.stderr,
         )
@@ -294,9 +285,7 @@ def main() -> int:
             password=config["ORACLE_PASSWORD"],
             dsn=config["ORACLE_DSN"],
         )
-        partners = fetch_active_partners(
-            connection, phone_by_code, requested_partner_code
-        )
+        partners = fetch_active_partners(connection, phone_by_code)
     # 例外詳細に接続情報が含まれるおそれがあるため、内容は出力しません。
     except Exception:
         print(
@@ -305,7 +294,7 @@ def main() -> int:
                     "error": "database_query_failed",
                     "message": "Oracleへの接続または検索に失敗しました。設定、ネットワーク、参照権限を確認してください。",
                 },
-                ensure_ascii=False,
+                ensure_ascii=True,
             ),
             file=sys.stderr,
         )
@@ -316,8 +305,8 @@ def main() -> int:
 
     print(
         json.dumps(
-            build_result_payload(partners, requested_partner_code),
-            ensure_ascii=False,
+            build_result_payload(partners),
+            ensure_ascii=True,
         )
     )
     return 0

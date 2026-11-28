@@ -14,20 +14,14 @@ user-invocable: true
 ## 手順
 
 1. 実行前に、`ORACLE_USER`、`ORACLE_PASSWORD`、`ORACLE_DSN` が実行環境に設定されていることを、値を表示せずに確認してください。値が不足している場合はスクリプトを実行せず、必要な環境変数名と設定方法を案内してください。パスワードなどの秘密情報をチャットに貼り付けるよう求めないでください。
-2. すべての環境変数が設定されている場合に限り、利用手順書のとおりに作成した仮想環境から、ワークスペースのルートで [lookup_business_partners.py](./scripts/lookup_business_partners.py) を実行してください。ユーザーが特定の取引先コードを指定した場合は、値をそのまま `--partner-code` 引数に渡してください。スクリプトは完全一致で検索します。
+2. すべての環境変数が設定されている場合に限り、利用手順書のとおりに作成した仮想環境から、ワークスペースのルートで [lookup_business_partners.py](./scripts/lookup_business_partners.py) を実行してください。スクリプトはACTIVEな取引先をすべて取得します。
 
    ```powershell
    uv run --python .venv\Scripts\python.exe .github/skills/partner-contact-lookup/scripts/lookup_business_partners.py
    ```
 
-   特定コードを検索する場合の例:
-
-   ```powershell
-   uv run --python .venv\Scripts\python.exe .github/skills/partner-contact-lookup/scripts/lookup_business_partners.py --partner-code 'SAMPLE001'
-   ```
-
 3. スクリプトが失敗した場合は標準エラーの安全なエラー情報を確認し、接続設定、ネットワーク、テーブルへの参照権限を案内してください。電話番号対応CSVの読込エラーの場合は、利用手順書に従ってCSVを修正してください。失敗時に推測したデータを表示しないでください。
-4. 成功時は標準出力のJSONの `results` を読み取り、取引先データを表示してください。特定コードが指定された場合、スクリプトの結果には完全一致した行だけが含まれます。`results` が空の場合は「該当する取引先が見つかりません」とチャットで伝え、表や架空の行を作成しないでください。
+4. 成功時は標準出力のJSONの `results` を読み取り、取引先データを表示してください。`results` が空の場合は「該当する取引先が見つかりません」とチャットで伝え、表や架空の行を作成しないでください。
 
    表示する場合は、次の列順でMarkdown表をこのチャットに表示してください。
 
